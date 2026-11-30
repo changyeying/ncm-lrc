@@ -1,0 +1,4 @@
+/target/
+Cargo.lock
+*.lrc
+.DS_Store
