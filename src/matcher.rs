@@ -26,7 +26,10 @@ pub fn clean_album_query(dir_name: &str) -> String {
     let norm = normalize_text(dir_name);
     let no_tags = bracket_tag_re().replace_all(&norm, " ");
     let no_sep = no_tags.replace(" - ", " ");
-    multi_space_re().replace_all(&no_sep, " " ).trim().to_string()
+    multi_space_re()
+        .replace_all(&no_sep, " ")
+        .trim()
+        .to_string()
 }
 
 pub fn select_best_album<'a>(
@@ -53,7 +56,10 @@ pub fn select_best_album<'a>(
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     let (best_score, best) = scored[0];
     if best_score < min_score {
-        return Err(format!("最高匹配度过低 ({:.2} < {:.2})", best_score, min_score));
+        return Err(format!(
+            "最高匹配度过低 ({:.2} < {:.2})",
+            best_score, min_score
+        ));
     }
     if scored.len() > 1 && (best_score - scored[1].0) < 0.03 && best_score < 0.90 {
         return Err("候选专辑区分度不足，结果不明确".to_string());

@@ -68,7 +68,11 @@ pub fn render_lrc_filename(
             if char_len >= width {
                 content.to_string()
             } else {
-                format!("{}{}", pad_char.to_string().repeat(width - char_len), content)
+                format!(
+                    "{}{}",
+                    pad_char.to_string().repeat(width - char_len),
+                    content
+                )
             }
         })
         .to_string();

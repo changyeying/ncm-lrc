@@ -9,8 +9,8 @@ const AUDIO_EXTS: &[&str] = &[
 ];
 
 const NON_AUDIO_DIR_KEYWORDS: &[&str] = &[
-    "scans", "scan", "booklet", "booklets", "covers", "cover", "artwork", "artworks",
-    "bk", "extras", "extra", "data", "扫图", "特典", "附录", "资料",
+    "scans", "scan", "booklet", "booklets", "covers", "cover", "artwork", "artworks", "bk",
+    "extras", "extra", "data", "扫图", "特典", "附录", "资料",
 ];
 
 fn disc_re() -> &'static Regex {
@@ -266,7 +266,10 @@ mod tests {
         touch(&tmp.join("EmptyFolder").join("readme.txt"));
 
         let albums = scan_target(&tmp);
-        let mut names: Vec<_> = albums.iter().map(|a| a.album_query_dir_name.clone()).collect();
+        let mut names: Vec<_> = albums
+            .iter()
+            .map(|a| a.album_query_dir_name.clone())
+            .collect();
         names.sort();
         assert_eq!(names, vec!["Album One", "Album Two"]);
         let _ = fs::remove_dir_all(&tmp);

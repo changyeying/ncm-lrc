@@ -1,5 +1,9 @@
 # ncm-lrc
 
+[![CI](https://github.com/changyeying/ncm-lrc/actions/workflows/ci.yml/badge.svg)](https://github.com/changyeying/ncm-lrc/actions/workflows/ci.yml)
+[![Release](https://github.com/changyeying/ncm-lrc/actions/workflows/release.yml/badge.svg)](https://github.com/changyeying/ncm-lrc/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 网易云音乐专辑歌词自动获取与双语合并 CLI 工具（Rust 单文件零依赖）。
 
 ## 功能特性
@@ -10,9 +14,17 @@
 - **命名模板与补位**：默认 `03. 歌名.lrc`，支持 `${id}`、`${index}`、`${name}`、`${singer}`、`${album}` 及 `$fillLength(内容,填充符,长度)`。
 - **容错与登录态**：支持 Cookie 注入、纯音乐/无歌词跳过、已有 `.lrc` 策略（`skip`/`overwrite`）、`--dry-run` 预览与失败汇总。
 
-## 安装与构建
+## 安装
+
+### 方式一：下载预编译二进制（推荐）
+
+前往 [GitHub Releases](https://github.com/changyeying/ncm-lrc/releases) 下载对应平台的压缩包（支持 Linux x86_64/ARM64、Windows x86_64、macOS Intel/Apple Silicon），解压后将 `ncm-lrc`（Windows 为 `ncm-lrc.exe`）放到 `PATH` 目录即可使用。
+
+### 方式二：从源码构建
 
 ```bash
+git clone https://github.com/changyeying/ncm-lrc.git
+cd ncm-lrc
 cargo build --release
 # 产物位于 target/release/ncm-lrc
 ```
@@ -23,9 +35,35 @@ cargo build --release
 # 在当前专辑或分碟目录内直接运行
 ncm-lrc
 
-# 指定音乐库根目录并先预览
+# 指定音乐库根目录并先预览匹配结果
 ncm-lrc ~/Music/Catch --dry-run
 
-# 传入 Cookie 并覆盖已有歌词
-ncm-lrc --cookie "MUSIC_U=..." --on-existing overwrite
+# 通过环境变量或文件传入 Cookie，并覆盖已有歌词
+export NETEASE_COOKIE="MUSIC_U=..."
+ncm-lrc --on-existing overwrite
+
+# 或从文件读取 Cookie
+ncm-lrc --cookie-file ~/.config/ncm_cookie.txt
 ```
+
+## 参数说明
+
+| 参数 | 说明 | 默认值 |
+| --- | --- | --- |
+| `[TARGET]` | 目标路径（音乐库根目录、专辑目录或分碟目录） | `.` |
+| `--cookie <COOKIE>` | 网易云 Cookie 字符串（也可通过 `NETEASE_COOKIE` 环境变量传入） | 无 |
+| `--cookie-file <PATH>` | 从指定文件读取 Cookie 字符串 | 无 |
+| `--on-existing <STRATEGY>` | 目标 `.lrc` 已存在时的处理策略：`skip` / `overwrite` | `skip` |
+| `--template <TEMPLATE>` | 文件名模板，支持 `${id}`、`${index}`、`${name}`、`${singer}`、`${album}`、`$fillLength(x,pad,len)` | `$fillLength(${index},0,2). ${name}` |
+| `--dry-run` | 仅预览匹配结果与输出路径，不实际写入文件 | `false` |
+| `--write-instrumental` | 为纯音乐或无歌词曲目生成占位 `.lrc` 文件 | `false` |
+| `--delay-ms <MS>` | 请求间隔延迟（毫秒），降低风控拦截概率 | `350` |
+
+## Cookie 获取与安全提示
+
+- 在浏览器登录网易云音乐网页版后，打开开发者工具（F12）→ Network / Application → 复制请求头中的 `Cookie`（或核心字段 `MUSIC_U=...`）。
+- 建议使用 `--cookie-file` 或环境变量 `NETEASE_COOKIE`，避免 Cookie 出现在 shell 历史记录中，且不要将包含 Cookie 的文件提交到 Git 仓库。
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

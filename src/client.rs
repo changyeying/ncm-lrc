@@ -207,7 +207,10 @@ impl NeteaseClient for ReqwestNeteaseClient {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string(),
-            nolyric: resp.get("nolyric").and_then(|v| v.as_bool()).unwrap_or(false),
+            nolyric: resp
+                .get("nolyric")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             uncollected: resp
                 .get("uncollected")
                 .and_then(|v| v.as_bool())

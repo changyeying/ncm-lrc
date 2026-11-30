@@ -29,9 +29,11 @@ fn to_ms(mins: &str, secs: &str, frac: Option<&str>) -> u64 {
     (m * 60 + s) * 1000 + ms
 }
 
-pub fn parse_lrc_lines(raw: &str) -> (Vec<String>, BTreeMap<u64, (String, Vec<String>)>) {
+pub type LrcTimeline = BTreeMap<u64, (String, Vec<String>)>;
+
+pub fn parse_lrc_lines(raw: &str) -> (Vec<String>, LrcTimeline) {
     let mut headers = Vec::new();
-    let mut timeline: BTreeMap<u64, (String, Vec<String>)> = BTreeMap::new();
+    let mut timeline: LrcTimeline = BTreeMap::new();
 
     for raw_line in raw.lines() {
         let line = raw_line.trim();

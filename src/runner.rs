@@ -21,18 +21,29 @@ pub struct RunOptions {
     pub write_instrumental: bool,
 }
 
-pub fn run_pipeline(target: &Path, client: &dyn NeteaseClient, opts: &RunOptions) -> Vec<ProcessRecord> {
+pub fn run_pipeline(
+    target: &Path,
+    client: &dyn NeteaseClient,
+    opts: &RunOptions,
+) -> Vec<ProcessRecord> {
     let albums = scan_target(target);
     let mut records = Vec::new();
 
     if albums.is_empty() {
-        println!("[INFO] 未在 {} 发现可处理的专辑或音频目录。", target.display());
+        println!(
+            "[INFO] 未在 {} 发现可处理的专辑或音频目录。",
+            target.display()
+        );
         return records;
     }
 
     for album in &albums {
         let query = clean_album_query(&album.album_query_dir_name);
-        println!("\n[ALBUM] {} (检索: '{}')", album.album_dir.display(), query);
+        println!(
+            "\n[ALBUM] {} (检索: '{}')",
+            album.album_dir.display(),
+            query
+        );
 
         let candidates = match client.search_albums(&query, 10) {
             Ok(c) => c,
@@ -76,7 +87,12 @@ pub fn run_pipeline(target: &Path, client: &dyn NeteaseClient, opts: &RunOptions
             }
         };
 
-        println!("  [MATCH] {} (ID: {}, 曲目数: {})", remote_album.name, remote_album.album_id, remote_album.tracks.len());
+        println!(
+            "  [MATCH] {} (ID: {}, 曲目数: {})",
+            remote_album.name,
+            remote_album.album_id,
+            remote_album.tracks.len()
+        );
 
         for disc in &album.discs {
             if album.is_multi_disc {
@@ -96,7 +112,9 @@ pub fn run_pipeline(target: &Path, client: &dyn NeteaseClient, opts: &RunOptions
                     continue;
                 };
 
-                let track_index = local.track_no.unwrap_or(remote.track_no.max((idx + 1) as u32));
+                let track_index = local
+                    .track_no
+                    .unwrap_or(remote.track_no.max((idx + 1) as u32));
                 let singer = remote.artists.join(", ");
                 let lrc_name = render_lrc_filename(
                     track_index,
@@ -177,23 +195,45 @@ pub fn run_pipeline(target: &Path, client: &dyn NeteaseClient, opts: &RunOptions
 }
 
 pub fn print_summary(records: &[ProcessRecord]) {
-    let ok = records.iter().filter(|r| r.status == ProcessStatus::Success).count();
-    let skip_ex = records.iter().filter(|r| r.status == ProcessStatus::SkippedExisting).count();
-    let skip_nl = records.iter().filter(|r| r.status == ProcessStatus::SkippedNoLyric).count();
+    let ok = records
+        .iter()
+        .filter(|r| r.status == ProcessStatus::Success)
+        .count();
+    let skip_ex = records
+        .iter()
+        .filter(|r| r.status == ProcessStatus::SkippedExisting)
+        .count();
+    let skip_nl = records
+        .iter()
+        .filter(|r| r.status == ProcessStatus::SkippedNoLyric)
+        .count();
     let failed: Vec<_> = records
         .iter()
-        .filter(|r| matches!(r.status, ProcessStatus::TrackFailed | ProcessStatus::AlbumFailed | ProcessStatus::DiscFailed))
+        .filter(|r| {
+            matches!(
+                r.status,
+                ProcessStatus::TrackFailed | ProcessStatus::AlbumFailed | ProcessStatus::DiscFailed
+            )
+        })
         .collect();
 
     println!("\n================ 处理结果汇总 ================");
     println!(
         "成功: {} | 跳过(已有): {} | 跳过(无歌词/纯音乐): {} | 失败: {}",
-        ok, skip_ex, skip_nl, failed.len()
+        ok,
+        skip_ex,
+        skip_nl,
+        failed.len()
     );
     if !failed.is_empty() {
         println!("\n失败明细:");
         for f in failed {
-            println!("  - [{}] 关键词: '{}' | 原因: {}", f.path.display(), f.query, f.reason);
+            println!(
+                "  - [{}] 关键词: '{}' | 原因: {}",
+                f.path.display(),
+                f.query,
+                f.reason
+            );
         }
     }
 }
@@ -209,7 +249,11 @@ mod tests {
     struct FakeClient;
 
     impl NeteaseClient for FakeClient {
-        fn search_albums(&self, _keyword: &str, _limit: usize) -> Result<Vec<SearchAlbumCandidate>> {
+        fn search_albums(
+            &self,
+            _keyword: &str,
+            _limit: usize,
+        ) -> Result<Vec<SearchAlbumCandidate>> {
             Ok(vec![SearchAlbumCandidate {
                 album_id: 1,
                 name: "Test Album".into(),
@@ -263,7 +307,10 @@ mod tests {
 
     #[test]
     fn test_end_to_end_write_utf8_and_skip_instrumental() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let tmp = std::env::temp_dir().join(format!("ncm_lrc_runner_{}", nanos));
         let album = tmp.join("Artist - Test Album");
         fs::create_dir_all(&album).unwrap();

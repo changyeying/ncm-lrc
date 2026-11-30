@@ -11,10 +11,13 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
           - os: windows-latest
             target: x86_64-pc-windows-msvc
           - os: macos-latest
@@ -28,16 +31,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
       - name: Build release
         run: cargo build --release --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
           mkdir -p dist
+          ARCHIVE_BASE="ncm-lrc-${{ github.ref_name }}-${{ matrix.target }}"
           if [[ "${{ matrix.target }}" == *windows* ]]; then
-            cp target/${{ matrix.target }}/release/ncm-lrc.exe dist/ncm-lrc-${{ matrix.target }}.exe
+            7z a "dist/${ARCHIVE_BASE}.zip" "./target/${{ matrix.target }}/release/ncm-lrc.exe"
+            (cd dist && sha256sum "${ARCHIVE_BASE}.zip" > "${ARCHIVE_BASE}.zip.sha256")
           else
-            cp target/${{ matrix.target }}/release/ncm-lrc dist/ncm-lrc-${{ matrix.target }}
+            tar -czf "dist/${ARCHIVE_BASE}.tar.gz" -C "target/${{ matrix.target }}/release" ncm-lrc
+            (cd dist && shasum -a 256 "${ARCHIVE_BASE}.tar.gz" > "${ARCHIVE_BASE}.tar.gz.sha256" 2>/dev/null || sha256sum "${ARCHIVE_BASE}.tar.gz" > "${ARCHIVE_BASE}.tar.gz.sha256")
           fi
       - uses: softprops/action-gh-release@v2
         with:
