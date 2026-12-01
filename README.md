@@ -59,7 +59,7 @@ ncm-lrc --cookie-file ~/.config/ncm_cookie.txt
 | `--write-instrumental` | 为纯音乐或无歌词曲目生成占位 `.lrc` 文件 | `false` |
 | `--delay-ms <MS>` | 请求间隔延迟（毫秒），降低风控拦截概率 | `350` |
 
-## Cookie 获取与安全提示
+## Cookie 获取
 
 - 在浏览器登录网易云音乐网页版后，打开开发者工具（F12）→ Network / Application → 复制请求头中的 `Cookie`（或核心字段 `MUSIC_U=...`）。
 
