@@ -62,7 +62,6 @@ ncm-lrc --cookie-file ~/.config/ncm_cookie.txt
 ## Cookie 获取与安全提示
 
 - 在浏览器登录网易云音乐网页版后，打开开发者工具（F12）→ Network / Application → 复制请求头中的 `Cookie`（或核心字段 `MUSIC_U=...`）。
-- 建议使用 `--cookie-file` 或环境变量 `NETEASE_COOKIE`，避免 Cookie 出现在 shell 历史记录中，且不要将包含 Cookie 的文件提交到 Git 仓库。
 
 ## 开源协议
 
