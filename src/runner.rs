@@ -1,9 +1,10 @@
 use crate::client::NeteaseClient;
 use crate::lrc::{is_instrumental_or_empty, merge_bilingual_lrc};
 use crate::matcher::{align_disc_tracks, clean_album_query, select_best_album};
-use crate::models::{ProcessRecord, ProcessStatus};
+use crate::models::{ProcessRecord, ProcessStatus, RemoteTrack};
 use crate::naming::render_lrc_filename;
 use crate::scanner::scan_target;
+use crate::url::NeteaseResource;
 use std::fs;
 use std::path::Path;
 
@@ -194,6 +195,214 @@ pub fn run_pipeline(
     records
 }
 
+fn write_track_lyric(
+    client: &dyn NeteaseClient,
+    remote: &RemoteTrack,
+    out_dir: &Path,
+    file_name: &str,
+    query: &str,
+    opts: &RunOptions,
+    records: &mut Vec<ProcessRecord>,
+) {
+    let out_path = out_dir.join(file_name);
+
+    if out_path.exists() && opts.on_existing == OnExisting::Skip {
+        println!("  [SKIP] {file_name} (已存在)");
+        records.push(ProcessRecord {
+            path: out_path,
+            status: ProcessStatus::SkippedExisting,
+            query: query.to_string(),
+            reason: "已存在 .lrc 文件".to_string(),
+        });
+        return;
+    }
+
+    let payload = match client.get_lyric(remote.song_id) {
+        Ok(p) => p,
+        Err(e) => {
+            println!("  [FAIL] {file_name} -> 歌词拉取失败: {e}");
+            records.push(ProcessRecord {
+                path: out_path,
+                status: ProcessStatus::TrackFailed,
+                query: query.to_string(),
+                reason: format!("歌词接口请求异常: {e}"),
+            });
+            return;
+        }
+    };
+
+    if is_instrumental_or_empty(&payload) {
+        if opts.write_instrumental && !opts.dry_run {
+            let _ = fs::write(&out_path, "[00:00.00]纯音乐 / 无歌词\n".as_bytes());
+        }
+        println!("  [NO_LYRIC] {file_name} (纯音乐或无歌词)");
+        records.push(ProcessRecord {
+            path: out_path,
+            status: ProcessStatus::SkippedNoLyric,
+            query: query.to_string(),
+            reason: "纯音乐或无歌词".to_string(),
+        });
+        return;
+    }
+
+    let merged = merge_bilingual_lrc(&payload.orig_lyric, &payload.trans_lyric, false);
+    if opts.dry_run {
+        println!("  [DRY_RUN] -> {}", out_path.display());
+    } else {
+        if let Err(e) = fs::write(&out_path, merged.as_bytes()) {
+            println!("  [FAIL] {file_name} -> 写入失败: {e}");
+            records.push(ProcessRecord {
+                path: out_path,
+                status: ProcessStatus::TrackFailed,
+                query: query.to_string(),
+                reason: format!("写入文件失败: {e}"),
+            });
+            return;
+        }
+        println!("  [OK] {file_name}");
+    }
+    records.push(ProcessRecord {
+        path: out_path,
+        status: ProcessStatus::Success,
+        query: query.to_string(),
+        reason: String::new(),
+    });
+}
+
+/// 直接根据网易云单曲 / 专辑链接下载歌词到指定目录。
+pub fn run_link(
+    resource: &NeteaseResource,
+    out_dir: &Path,
+    client: &dyn NeteaseClient,
+    opts: &RunOptions,
+) -> Vec<ProcessRecord> {
+    let mut records = Vec::new();
+    let query = match resource {
+        NeteaseResource::Song(id) => format!("song:{id}"),
+        NeteaseResource::Album(id) => format!("album:{id}"),
+    };
+
+    if !opts.dry_run {
+        if let Err(e) = fs::create_dir_all(out_dir) {
+            println!("[FAIL] 无法创建输出目录 {}: {e}", out_dir.display());
+            records.push(ProcessRecord {
+                path: out_dir.to_path_buf(),
+                status: ProcessStatus::AlbumFailed,
+                query,
+                reason: format!("无法创建输出目录: {e}"),
+            });
+            print_summary(&records);
+            return records;
+        }
+    }
+
+    match resource {
+        NeteaseResource::Song(song_id) => {
+            println!("[LINK] 单曲 (ID: {song_id}) -> {}", out_dir.display());
+            let track = match client.get_song_detail(*song_id) {
+                Ok(t) => t,
+                Err(e) => {
+                    println!("  [FAIL] 获取单曲信息失败: {e}");
+                    records.push(ProcessRecord {
+                        path: out_dir.to_path_buf(),
+                        status: ProcessStatus::TrackFailed,
+                        query,
+                        reason: format!("获取单曲信息失败: {e}"),
+                    });
+                    print_summary(&records);
+                    return records;
+                }
+            };
+            let singer = track.artists.join(", ");
+            println!("  [MATCH] {} - {}", singer, track.name);
+            let file_name = render_lrc_filename(
+                track.track_no.max(1),
+                &track.name,
+                &singer,
+                &track.album_name,
+                track.song_id,
+                &opts.template,
+                2,
+            );
+            write_track_lyric(
+                client,
+                &track,
+                out_dir,
+                &file_name,
+                &query,
+                opts,
+                &mut records,
+            );
+        }
+        NeteaseResource::Album(album_id) => {
+            println!("[LINK] 专辑 (ID: {album_id}) -> {}", out_dir.display());
+            let album = match client.get_album_detail(*album_id) {
+                Ok(a) => a,
+                Err(e) => {
+                    println!("  [FAIL] 获取专辑详情失败: {e}");
+                    records.push(ProcessRecord {
+                        path: out_dir.to_path_buf(),
+                        status: ProcessStatus::AlbumFailed,
+                        query,
+                        reason: format!("获取专辑详情失败: {e}"),
+                    });
+                    print_summary(&records);
+                    return records;
+                }
+            };
+            let singer = album.artists.join(", ");
+            println!(
+                "  [MATCH] {} - {} (曲目数: {})",
+                singer,
+                album.name,
+                album.tracks.len()
+            );
+
+            let multi_disc = album
+                .tracks
+                .iter()
+                .map(|t| t.disc_no)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                > 1;
+            let min_width = album.tracks.len().to_string().len().max(2);
+
+            for track in &album.tracks {
+                let track_singer = if track.artists.is_empty() {
+                    singer.clone()
+                } else {
+                    track.artists.join(", ")
+                };
+                let mut file_name = render_lrc_filename(
+                    track.track_no.max(1),
+                    &track.name,
+                    &track_singer,
+                    &track.album_name,
+                    track.song_id,
+                    &opts.template,
+                    min_width,
+                );
+                if multi_disc {
+                    file_name = format!("{}-{}", track.disc_no, file_name);
+                    println!("  [DISC {}] {}", track.disc_no, track.name);
+                }
+                write_track_lyric(
+                    client,
+                    track,
+                    out_dir,
+                    &file_name,
+                    &query,
+                    opts,
+                    &mut records,
+                );
+            }
+        }
+    }
+
+    print_summary(&records);
+    records
+}
+
 pub fn print_summary(records: &[ProcessRecord]) {
     let ok = records
         .iter()
@@ -288,6 +497,17 @@ mod tests {
             })
         }
 
+        fn get_song_detail(&self, song_id: u64) -> Result<RemoteTrack> {
+            Ok(RemoteTrack {
+                song_id,
+                name: "Single Song".into(),
+                artists: vec!["Artist".into()],
+                album_name: "Test Album".into(),
+                track_no: 1,
+                disc_no: 1,
+            })
+        }
+
         fn get_lyric(&self, song_id: u64) -> Result<LyricPayload> {
             if song_id == 10 {
                 Ok(LyricPayload {
@@ -334,5 +554,108 @@ mod tests {
         assert_eq!(records[0].status, ProcessStatus::Success);
         assert_eq!(records[1].status, ProcessStatus::SkippedNoLyric);
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    struct MultiDiscClient;
+
+    impl NeteaseClient for MultiDiscClient {
+        fn search_albums(&self, _: &str, _: usize) -> Result<Vec<SearchAlbumCandidate>> {
+            Ok(vec![])
+        }
+
+        fn get_album_detail(&self, album_id: u64) -> Result<RemoteAlbum> {
+            let mk = |id, name: &str, no, disc| RemoteTrack {
+                song_id: id,
+                name: name.into(),
+                artists: vec!["Artist".into()],
+                album_name: "Multi Album".into(),
+                track_no: no,
+                disc_no: disc,
+            };
+            Ok(RemoteAlbum {
+                album_id,
+                name: "Multi Album".into(),
+                artists: vec!["Artist".into()],
+                tracks: vec![mk(10, "Disc One Song", 1, 1), mk(10, "Disc Two Song", 1, 2)],
+            })
+        }
+
+        fn get_song_detail(&self, song_id: u64) -> Result<RemoteTrack> {
+            Ok(RemoteTrack {
+                song_id,
+                name: "Disc One Song".into(),
+                artists: vec!["Artist".into()],
+                album_name: "Multi Album".into(),
+                track_no: 1,
+                disc_no: 1,
+            })
+        }
+
+        fn get_lyric(&self, _song_id: u64) -> Result<LyricPayload> {
+            Ok(LyricPayload {
+                orig_lyric: "[00:01.00]line".into(),
+                trans_lyric: "[00:01.00]译文".into(),
+                ..Default::default()
+            })
+        }
+    }
+
+    fn temp_out(label: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("ncm_lrc_link_{label}_{nanos}"))
+    }
+
+    #[test]
+    fn test_run_link_single_song_uses_name_template() {
+        let out = temp_out("song");
+        let opts = RunOptions {
+            on_existing: OnExisting::Skip,
+            template: "${name}".to_string(),
+            dry_run: false,
+            write_instrumental: false,
+        };
+        let records = run_link(&NeteaseResource::Song(10), &out, &FakeClient, &opts);
+        let path = out.join("Single Song.lrc");
+        assert!(path.exists());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[00:01.00]日文歌词\n[00:01.00]中文译文\n"
+        );
+        assert_eq!(records[0].status, ProcessStatus::Success);
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn test_run_link_album_prefixes_disc_when_multi_disc() {
+        let out = temp_out("album");
+        let opts = RunOptions {
+            on_existing: OnExisting::Skip,
+            template: DEFAULT_TEMPLATE.to_string(),
+            dry_run: false,
+            write_instrumental: false,
+        };
+        let records = run_link(&NeteaseResource::Album(99), &out, &MultiDiscClient, &opts);
+        assert!(out.join("1-01. Disc One Song.lrc").exists());
+        assert!(out.join("2-01. Disc Two Song.lrc").exists());
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(|r| r.status == ProcessStatus::Success));
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn test_run_link_dry_run_writes_nothing() {
+        let out = temp_out("dry");
+        let opts = RunOptions {
+            on_existing: OnExisting::Skip,
+            template: "${name}".to_string(),
+            dry_run: true,
+            write_instrumental: false,
+        };
+        let records = run_link(&NeteaseResource::Song(10), &out, &FakeClient, &opts);
+        assert!(!out.exists());
+        assert_eq!(records[0].status, ProcessStatus::Success);
     }
 }
